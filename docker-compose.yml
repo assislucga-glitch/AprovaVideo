@@ -1,0 +1,111 @@
+# ============================================================
+# AprovaVídeo — Docker Compose (desenvolvimento local)
+# Inicia PostgreSQL, Redis e ferramentas auxiliares
+# ============================================================
+
+services:
+
+  # ─── PostgreSQL ─────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: aprovavideo-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: aprovavideo
+      POSTGRES_PASSWORD: senha_local
+      POSTGRES_DB: aprovavideo_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aprovavideo -d aprovavideo_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── Redis ──────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: aprovavideo-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ─── Redis Commander (UI) ───────────────────────────────
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: aprovavideo-redis-ui
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      REDIS_HOSTS: "local:redis:6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+    profiles:
+      - tools
+
+  # ─── Mailhog (e-mail local) ─────────────────────────────
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: aprovavideo-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI
+    profiles:
+      - tools
+
+  # ─── MinIO (S3 local) ───────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: aprovavideo-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"   # API S3
+      - "9001:9001"   # Console web
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    profiles:
+      - tools
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+# ─── COMO USAR ──────────────────────────────────────────────
+# Iniciar apenas o necessário (postgres + redis):
+#   docker compose up -d
+#
+# Iniciar com ferramentas de desenvolvimento:
+#   docker compose --profile tools up -d
+#
+# Ver logs:
+#   docker compose logs -f postgres
+#
+# Parar tudo:
+#   docker compose down
+#
+# Parar e apagar dados:
+#   docker compose down -v

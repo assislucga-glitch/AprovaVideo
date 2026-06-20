@@ -1,0 +1,263 @@
+// ============================================================
+// AprovaVídeo — Prisma Schema
+// Banco: PostgreSQL (AWS RDS / Supabase)
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ──────────────────────────────────────────────────
+
+enum UserPlan {
+  starter
+  pro
+  agency
+  enterprise
+}
+
+enum UserRole {
+  owner
+  editor
+  viewer
+}
+
+enum ProjectStatus {
+  editing
+  reviewing
+  approved
+  late
+  archived
+}
+
+enum VideoStatus {
+  pending
+  processing
+  ready
+  failed
+}
+
+enum CommentStatus {
+  open
+  resolved
+}
+
+enum NotificationType {
+  new_comment
+  new_approval
+  new_version
+  deadline_alert
+  revision_limit
+}
+
+enum Persona {
+  editor
+  agency
+  social_media
+  student
+}
+
+// ─── USER ───────────────────────────────────────────────────
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  name              String
+  passwordHash      String?
+  googleId          String?   @unique
+  avatarUrl         String?
+  persona           Persona?
+  plan              UserPlan  @default(starter)
+  planExpiresAt     DateTime?
+  storageUsedBytes  BigInt    @default(0)
+  stripeCustomerId  String?   @unique
+  emailVerified     Boolean   @default(false)
+  notificationPrefs Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  projects          Project[]
+  projectMembers    ProjectMember[]
+  notifications     Notification[]
+  refreshTokens     RefreshToken[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─── PROJECT ────────────────────────────────────────────────
+
+model Project {
+  id               String        @id @default(uuid())
+  ownerId          String
+  owner            User          @relation(fields: [ownerId], references: [id])
+  name             String
+  clientName       String
+  clientEmail      String
+  deadline         DateTime?
+  status           ProjectStatus @default(editing)
+  maxRevisions     Int           @default(3)
+  revisionsUsed    Int           @default(0)
+  reviewLinkToken  String        @unique @default(uuid())
+  linkPassword     String?
+  linkExpiresAt    DateTime?
+  currentVersionId String?
+
+  versions  VideoVersion[]
+  members   ProjectMember[]
+  comments  Comment[]
+  approvals Approval[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+  @@index([reviewLinkToken])
+  @@index([status])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String    @id @default(uuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      UserRole  @default(editor)
+  createdAt DateTime  @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// ─── VIDEO VERSION ──────────────────────────────────────────
+
+model VideoVersion {
+  id               String      @id @default(uuid())
+  projectId        String
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionNumber    Int
+  label            String      // "v1", "v2", etc.
+  originalFilename String
+  s3OriginalKey    String
+  s3HlsKey         String?
+  s3ThumbnailKey   String?
+  fileSizeBytes    BigInt
+  durationSeconds  Float?
+  status           VideoStatus @default(pending)
+  fileHash         String      // SHA-256
+  isCurrent        Boolean     @default(true)
+  mediaConvertJobId String?
+  uploadedAt       DateTime    @default(now())
+
+  comments Comment[]
+  approval Approval?
+
+  @@unique([projectId, versionNumber])
+  @@index([projectId])
+  @@index([status])
+  @@map("video_versions")
+}
+
+// ─── COMMENT ────────────────────────────────────────────────
+
+model Comment {
+  id                String        @id @default(uuid())
+  projectId         String
+  project           Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId         String
+  version           VideoVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  // Autor (pode ser o cliente sem conta ou o editor autenticado)
+  authorName        String
+  authorEmail       String
+  isEditorComment   Boolean       @default(false)
+
+  // Posição no vídeo
+  timestampSeconds  Float
+
+  content           String
+  status            CommentStatus @default(open)
+
+  // Threading
+  parentCommentId   String?
+  parentComment     Comment?      @relation("CommentReplies", fields: [parentCommentId], references: [id])
+  replies           Comment[]     @relation("CommentReplies")
+
+  resolvedBy        String?
+  resolvedAt        DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@index([projectId])
+  @@index([versionId])
+  @@index([status])
+  @@map("comments")
+}
+
+// ─── APPROVAL ───────────────────────────────────────────────
+
+model Approval {
+  id              String       @id @default(uuid())
+  projectId       String
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId       String       @unique
+  version         VideoVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  // Dados do aprovador (coletados no modal sem login)
+  approverName    String
+  approverEmail   String
+  approverRole    String?
+
+  // Rastreabilidade
+  ipAddress       String
+  userAgent       String
+  deviceInfo      String
+  videoHash       String       // SHA-256 do arquivo aprovado (prova de imutabilidade)
+
+  // Comprovante
+  certificateCode String       @unique // ex: AV-2026-001847
+  s3CertificateKey String?     // caminho no S3
+
+  consentGiven    Boolean      @default(true)
+  approvedAt      DateTime     @default(now())
+
+  @@index([projectId])
+  @@index([certificateCode])
+  @@map("approvals")
+}
+
+// ─── NOTIFICATIONS ──────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  projectId String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}

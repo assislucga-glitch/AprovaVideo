@@ -1,0 +1,67 @@
+# ─── Dependencies ────────────────────────────────────────────
+node_modules/
+.pnp
+.pnp.js
+
+# ─── Build outputs ───────────────────────────────────────────
+dist/
+build/
+.next/
+out/
+.turbo/
+
+# ─── Environment variables ───────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.development
+.env.staging
+.env.production
+
+# ─── Logs ────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# ─── Testing ─────────────────────────────────────────────────
+coverage/
+*.lcov
+.nyc_output
+
+# ─── TypeScript ──────────────────────────────────────────────
+*.tsbuildinfo
+next-env.d.ts
+
+# ─── OS ──────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+
+# ─── IDE ─────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ─── Prisma ──────────────────────────────────────────────────
+# Manter o schema no git, excluir apenas migrations geradas automaticamente
+# apps/api/prisma/migrations/ → commitar sim
+
+# ─── Uploads temporários ─────────────────────────────────────
+uploads/
+tmp/
+
+# ─── Docker volumes locais ───────────────────────────────────
+.docker/
+
+# ─── Certificates & keys ─────────────────────────────────────
+*.pem
+*.key
+*.crt
+*.p12
